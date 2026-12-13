@@ -1,0 +1,66 @@
+name: Build REDLINE Performance
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "**.zip"
+      - ".github/workflows/main.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Extract REDLINE project
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path . -Filter "REDLINE-Performance-2.8.5-RESTAURACAO-AUTOMATICA-ROBLOX.zip" -Recurse |
+            Select-Object -First 1
+
+          if (-not $zip) {
+            throw "Project ZIP not found."
+          }
+
+          $destination = Join-Path $env:RUNNER_TEMP "REDLINE-SOURCE"
+          Expand-Archive -Path $zip.FullName -DestinationPath $destination -Force
+
+          $project = Get-ChildItem -Path $destination -Filter "package.json" -Recurse |
+            Where-Object {
+              (Get-Content $_.FullName -Raw | ConvertFrom-Json).name -eq "redline-performance"
+            } |
+            Select-Object -First 1
+
+          if (-not $project) {
+            throw "Project package.json not found."
+          }
+
+          "PROJECT_DIR=$($project.Directory.FullName)" |
+            Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          Set-Location $env:PROJECT_DIR
+          npm.cmd install --no-audit --no-fund
+
+      - name: Build Windows executable
+        shell: pwsh
+        run: |
+          Set-Location $env:PROJECT_DIR
+          npm.cmd run dist:win
+
+      - name: Upload REDLINE executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: REDLINE-Performance-2.8.5-Windows
+          path: ${{ env.PROJECT_DIR }}/release/*.exe
+          if-no-files-found: error
